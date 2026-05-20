@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Interview Web</title>
+    <style>
+      body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
+      h1 { font-size: 1.4rem; }
+      ul { padding-left: 1.25rem; }
+      .row { display: flex; gap: 1rem; align-items: center; margin: 0.5rem 0; }
+      button { padding: 0.4rem 0.75rem; cursor: pointer; }
+      code { background: #f3f3f3; padding: 0.1rem 0.3rem; border-radius: 3px; }
+    </style>
+  </head>
+  <body>
+    <h1>Interview · Products</h1>
+    <div class="row">
+      <button id="prev">Prev</button>
+      <span id="info">page 1</span>
+      <button id="next">Next</button>
+    </div>
+    <ul id="list"></ul>
+    <script>
+      let page = 1;
+      const pageSize = 10;
+      const list = document.getElementById("list");
+      const info = document.getElementById("info");
+      async function load() {
+        const r = await fetch(`/api/products?page=${page}&pageSize=${pageSize}`);
+        const data = await r.json();
+        list.innerHTML = data.items
+          .map((p) => `<li><code>${p.id}</code> ${p.name} — ${(p.priceCents/100).toFixed(2)} USD</li>`)
+          .join("");
+        info.textContent = `page ${page} of ${data.totalPages}`;
+      }
+      document.getElementById("prev").onclick = () => { if (page > 1) { page--; load(); } };
+      document.getElementById("next").onclick = () => { page++; load(); };
+      load();
+    </script>
+  </body>
+</html>
