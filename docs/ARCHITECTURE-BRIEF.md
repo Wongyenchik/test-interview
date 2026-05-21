@@ -18,12 +18,13 @@ Propose a deployment architecture that we would feel safe putting in front of re
 
 At minimum, walk us through your thinking on:
 
-1. **Where things run** — what hosts/services run the API, the web frontend, the database, secrets, etc.
-2. **TLS and ingress** — how traffic enters the system, who terminates TLS
+1. **Hosting** — concretely, *where* does the API run, where does the web run, where does the database live? Bare VPS (OVH, Hetzner)? PaaS (Fly, Railway)? Cloudflare Workers? Pick something specific and defend it. Mention any platform tradeoffs you considered and rejected.
+2. **TLS and ingress** — how traffic enters the system, who terminates TLS, whether you put anything (Cloudflare, a reverse proxy, a WAF) in front
 3. **Secrets** — where they live, how they reach the app at runtime, how they rotate
 4. **Sessions / auth** — how user sessions are persisted across restarts and across instances
-5. **CI/CD security** — how a commit becomes a deployment without leaking credentials or enabling supply-chain attacks
-6. **What you would do *differently* on day 1 vs. day 90** — what's worth doing now, what can wait
+5. **Error handling & error tracking** — how the app handles unexpected failures gracefully (what the user sees, what gets logged) **and** how *you* find out something broke in production. Sentry, Bugsnag, Better Stack, OpenTelemetry → pick one, explain why, and explain what you'd actually want alerts on. Bonus: how you'd avoid leaking PII into the error tracker.
+6. **CI/CD security** — how a commit becomes a deployment without leaking credentials or enabling supply-chain attacks
+7. **What you would do *differently* on day 1 vs. day 90** — what's worth doing now, what can wait
 
 ## How we'll grade it
 
