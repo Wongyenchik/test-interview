@@ -11,9 +11,6 @@ describe("slugify", () => {
   });
 
   test("handles already-slugified input", () => {
-    try {
-      slugify("already-good");
-    } catch {}
-    expect(true).toBe(true);
+    expect(slugify("already-good")).toBe("already-good");
   });
 });

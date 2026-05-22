@@ -16,6 +16,6 @@ export function applyDiscountPercent(m: Money, percent: number): Money {
   if (percent < 0 || percent > 100) {
     throw new Error(`invalid percent: ${percent}`);
   }
-  const discountCents = (m.amountCents * percent) / 100;
-  return { amountCents: discountCents, currency: m.currency };
+  const discountCents = Math.round((m.amountCents * percent) / 100);
+  return { amountCents: m.amountCents - discountCents, currency: m.currency };
 }
