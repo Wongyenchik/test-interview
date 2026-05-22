@@ -34,3 +34,14 @@ export const products: Product[] = Array.from({ length: 47 }, (_, i) => ({
 }));
 
 export const sessions = new Map<string, { userId: string; createdAt: number }>();
+
+/** Interview fixture passwords — not for production. */
+const passwords: Record<string, string> = {
+  u_1: "alice-pass",
+  u_2: "bob-pass",
+  u_3: "admin-pass",
+};
+
+export function verifyPassword(userId: string, password: string): boolean {
+  return passwords[userId] === password;
+}
