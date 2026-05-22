@@ -1,6 +1,11 @@
 import { paginate } from "@interview/shared";
 import { products, users } from "./data";
-import { createSession, getUserFromRequest, requireAdmin } from "./auth";
+import {
+  createSession,
+  getUserFromRequest,
+  requireAdmin,
+  verifyPassword,
+} from "./auth";
 
 const json = (data: unknown, init?: ResponseInit) =>
   new Response(JSON.stringify(data), {
@@ -53,9 +58,14 @@ async function handleLogin(req: Request): Promise<Response> {
     return json({ error: "email and password required" }, { status: 400 });
   }
   const user = users.find((u) => u.email === body.email);
-  if (!user) return json({ error: "invalid credentials" }, { status: 401 });
+  if (!user || !verifyPassword(user.id, body.password)) {
+    return json({ error: "invalid credentials" }, { status: 401 });
+  }
   const token = createSession(user.id);
-  return json({ token, user });
+  return json({
+    token,
+    user: { id: user.id, email: user.email, role: user.role },
+  });
 }
 
 function handleProducts(req: Request): Response {
