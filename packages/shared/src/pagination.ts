@@ -6,7 +6,7 @@ export interface PaginateArgs {
 
 export function paginate({ page, pageSize, total }: PaginateArgs) {
   const totalPages = Math.ceil(total / pageSize);
-  const offset = page * pageSize;
+  const offset = (page - 1) * pageSize;
   return {
     offset,
     limit: pageSize,
