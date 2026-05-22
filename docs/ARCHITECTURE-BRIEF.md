@@ -1,139 +1,38 @@
-# Secure production architecture — test-interview monorepo
+# Architecture exercise
 
-Proposed deployment for a small team shipping the Bun API (`apps/api`) and static web proxy (`apps/web`) with real accounts and sessions.
+> Replace this file (or add a new section below) with your proposed architecture. Diagrams welcome but not required — clear prose is fine.
 
-## Overview
+## The ask
 
-```mermaid
-flowchart LR
-  user[User browser]
-  cf[Cloudflare DNS and WAF]
-  web[Web on Fly.io]
-  api[API on Fly.io]
-  pg[(Neon Postgres)]
-  redis[(Upstash Redis)]
-  sentry[Sentry]
+Imagine we want to deploy this `test-interview` monorepo to production:
 
-  user --> cf
-  cf --> web
-  web -->|server-side /api proxy| api
-  api --> pg
-  api --> redis
-  api --> sentry
-  web --> sentry
-```
+- The **API** serves real users (low traffic at first, but we expect spiky bursts)
+- The **web** frontend is publicly accessible
+- The system handles real user accounts and sessions
+- We're a small team — operations cost (both $ and ops burden) matters
+- We do not have a dedicated security team
 
-**Choice:** [Fly.io](https://fly.io) for both apps, [Neon](https://neon.tech) for Postgres, [Upstash](https://upstash.com) Redis for sessions, [Cloudflare](https://cloudflare.com) in front for TLS/WAF/DDoS.
+Propose a deployment architecture that we would feel safe putting in front of real users.
 
-**Rejected for day 1:** raw VPS (more ops), Railway (fine but less control over regions/process model), Cloudflare Workers for API (Bun-native server fits Fly machines better without rewriting).
+## What we want you to cover
 
----
+At minimum, walk us through your thinking on:
 
-## 1. Hosting
+1. **Hosting** — concretely, *where* does the API run, where does the web run, where does the database live? Bare VPS (OVH, Hetzner)? PaaS (Fly, Railway)? Cloudflare Workers? Pick something specific and defend it. Mention any platform tradeoffs you considered and rejected.
+2. **TLS and ingress** — how traffic enters the system, who terminates TLS, whether you put anything (Cloudflare, a reverse proxy, a WAF) in front
+3. **Secrets** — where they live, how they reach the app at runtime, how they rotate
+4. **Sessions / auth** — how user sessions are persisted across restarts and across instances
+5. **Error handling & error tracking** — how the app handles unexpected failures gracefully (what the user sees, what gets logged) **and** how *you* find out something broke in production. Sentry, Bugsnag, Better Stack, OpenTelemetry → pick one, explain why, and explain what you'd actually want alerts on. Bonus: how you'd avoid leaking PII into the error tracker.
+6. **CI/CD security** — how a commit becomes a deployment without leaking credentials or enabling supply-chain attacks
+7. **What you would do *differently* on day 1 vs. day 90** — what's worth doing now, what can wait
 
-| Component | Where | Why |
-|-----------|--------|-----|
-| **Web** | Fly.io app `interview-web`, 1–2 shared-cpu VMs in primary region | Serves static HTML + proxies `/api/*`; low traffic, easy deploy from monorepo |
-| **API** | Fly.io app `interview-api`, 2+ VMs for burst | Bun HTTP server; horizontal scale when CPU/latency alerts fire |
-| **Database** | Neon Postgres (serverless, branchable) | Users, products, audit fields; managed backups, connection pooling via Neon |
-| **Sessions** | Upstash Redis | Survives API restarts and multi-instance deploys; TTL on session keys |
+## How we'll grade it
 
-Monorepo CI builds two Docker images (or `fly deploy` per app directory) from the same repo; shared package compiled into each image.
+We're not looking for a specific answer. We're looking for:
 
-**Tradeoff:** Fly + Neon + Upstash is three vendors but each removes a class of ops (VM networking, Postgres HA, Redis HA). A single PaaS (Railway) would be simpler billing but weaker WAF story without Cloudflare.
+- You understand *why* each choice matters (not just "use Vault because it's secure")
+- You name the tradeoffs you're making
+- You flag the things you'd want to revisit
+- You used the AI to pressure-test your own design
 
----
-
-## 2. TLS and ingress
-
-- **DNS** on Cloudflare (orange-cloud proxied).
-- **TLS** terminated at Cloudflare edge (Full Strict to Fly origin certificates).
-- **WAF / rate limits** on Cloudflare: login path `POST /login` capped (e.g. 10 req/min per IP), generic API rate limit, Bot Fight Mode on.
-- **Origin:** Fly exposes HTTPS only; no public plain HTTP.
-- **Web → API:** Browser hits `https://app.example.com`; web server proxies to internal Fly private network hostname `interview-api.internal:3000` (or public API URL with mTLS later). Avoid exposing API admin routes on a separate subdomain without IP allowlist if needed.
-
-**Revisit day 90:** mutual TLS between web and API if API gains a public URL.
-
----
-
-## 3. Secrets
-
-| Secret | Storage | Delivery |
-|--------|---------|----------|
-| DB URL, Redis URL | Fly secrets + Neon/Upstash dashboards | Injected as env at runtime |
-| Session signing key (if added) | Fly secrets | Rotate quarterly |
-| Sentry DSN | Fly secrets | Non-sensitive but not in git |
-
-- **Never** commit `.env`; use `fly secrets set` and GitHub Actions OIDC → Fly deploy token (short-lived, repo-scoped).
-- **Rotation:** Neon supports credential rotation; Upstash token rotate with dual-write window; redeploy API/web after rotation.
-- **Local dev:** `.env.example` only; developers pull from 1Password or `fly secrets` export for staging.
-
----
-
-## 4. Sessions / auth
-
-**Day 1 (production evolution of current API):**
-
-- `POST /login` verifies password against Postgres (`bcrypt` or `argon2` hashes — not plaintext fixtures).
-- Issue opaque random session ID (256-bit) stored in Redis: `session:{id}` → `{ userId, createdAt }` with TTL (e.g. 7 days, sliding on activity).
-- Clients send `Authorization: Bearer <sessionId>`; API resolves from Redis only — **never** trust `x-user-id` / `x-user-role`.
-- Logout = delete Redis key; password change = invalidate all user sessions.
-
-**Day 90:** refresh tokens or httpOnly Secure SameSite cookies if moving to first-party cookie auth; consider MFA for admin accounts.
-
-**Tradeoff:** Redis adds cost vs in-memory Map (current interview code) but required for multi-instance and deploy safety.
-
----
-
-## 5. Error handling and error tracking
-
-**User-facing:** JSON `{ error, code }` with stable codes; 5xx return generic message, no stack traces.
-
-**Logging:** structured JSON logs (request id, route, status, duration) to Fly log shipping.
-
-**Error tracking:** [Sentry](https://sentry.io) on API and web.
-
-- **Why Sentry:** fast setup, good Bun/Node support, release tracking, alert rules without running OTel collectors on day 1.
-- **Alerts:** new issue spike, 5xx rate > 1% for 5m, login 401→403 anomaly (possible attack), p95 latency > 2s.
-- **PII scrubbing:** `beforeSend` hook strip `email`, `authorization`, cookies; use user id hash only; disable request body capture on `/login`.
-
-**Day 90:** OpenTelemetry traces (Fly → Tempo/Honeycomb) if debugging latency across web proxy + API + DB.
-
----
-
-## 6. CI/CD security
-
-Pipeline (GitHub Actions, already Bun-based):
-
-1. `checkout` → `setup-bun` → `bun install --frozen-lockfile` → `bun test` → `bun run typecheck`.
-2. **Deploy** only from `main` after required checks pass; use GitHub Environments with protection rules.
-3. **Credentials:** Fly API token in GitHub encrypted secrets; prefer OIDC federation over long-lived PATs where Fly supports it.
-4. **Supply chain:** pin `oven-sh/setup-bun@v2` and `actions/checkout@v4` by SHA; Dependabot for Bun lockfile; no `curl | bash` in CI.
-5. **Artifacts:** build Docker image in CI, push to Fly registry; deploy by image digest, not mutable `latest`.
-6. **PRs:** run tests only; no production secrets on fork PR workflows (use `pull_request` with restricted secrets).
-
----
-
-## 7. Day 1 vs day 90
-
-| Day 1 | Day 90 |
-|-------|--------|
-| Fly + Neon + Redis sessions + Cloudflare WAF | Multi-region API if traffic warrants |
-| Sentry + structured logs | OTel traces + SLO dashboards |
-| bcrypt passwords, Redis sessions | MFA for admins, session revocation UI |
-| Single Neon DB, daily backups | Read replicas, migration discipline |
-| Manual security review on PRs | Automated dependency + container scanning |
-| Rate limit login at edge | Account lockout + CAPTCHA on abuse |
-
-**Explicitly deferred:** JWT/OAuth2, Kubernetes, HashiCorp Vault (overkill for team size), custom WAF rules beyond Cloudflare managed.
-
----
-
-## Risks to revisit
-
-- In-memory fixtures and plaintext passwords in interview code **must not** ship as-is.
-- Web proxy forwards all headers — ensure browser never sets spoofable identity headers in production.
-- Session fixation: regenerate session id on login.
-- Admin route `/admin/stats` should be audited and optionally IP-restricted at edge.
-
-This design prioritizes **safe defaults with low ops burden** over maximum flexibility — appropriate for a small team without a dedicated security group.
+If you can finish the rest of the interview with 20 minutes left for this, that's enough — a one-page sketch with honest tradeoffs beats a 5-page document with no opinions.
